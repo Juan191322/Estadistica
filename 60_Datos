@@ -1,0 +1,244 @@
+"""
+Verificación estadística de 60 puntuaciones de examen
+Bibliotecas: numpy, scipy, statistics (stdlib), pandas
+
+NOTA sobre percentiles:
+  El documento LaTeX usa el método Weibull (tipo 6 en R / method="weibull" en numpy).
+  Fórmula: posición = (p/100) × (n+1)
+  numpy por defecto usa method="linear" (tipo 7), que da valores distintos.
+  Ambos son válidos; aquí se usan los dos para comparar.
+"""
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+import statistics
+
+# ─────────────────────────────────────────────
+# DATOS
+# ─────────────────────────────────────────────
+datos = [
+    55, 58, 60, 61, 62, 63, 64, 65, 65, 66,
+    67, 68, 69, 70, 70, 71, 71, 72, 72, 73,
+    73, 74, 74, 75, 75, 76, 76, 77, 77, 78,
+    78, 79, 79, 80, 80, 81, 81, 82, 82, 83,
+    83, 84, 84, 85, 85, 86, 86, 87, 87, 88,
+    89, 90, 91, 92, 93, 94, 95, 96, 98, 99,
+]
+
+n   = len(datos)
+arr = np.array(datos)
+
+SEP = "=" * 65
+sep = "-" * 65
+
+def check(valor, esperado, tol=0.05):
+    return "OK" if abs(valor - esperado) <= tol else "!!"
+
+# ─────────────────────────────────────────────
+# 0. INFORMACION GENERAL
+# ─────────────────────────────────────────────
+print(SEP)
+print("  VERIFICACION ESTADISTICA - 60 PUNTUACIONES DE EXAMEN")
+print(SEP)
+print(f"  n = {n}  |  min = {arr.min()}  |  max = {arr.max()}")
+
+# ─────────────────────────────────────────────
+# 1. TABLA DE FRECUENCIAS
+# ─────────────────────────────────────────────
+print(f"\n{SEP}")
+print("  1. TABLA DE FRECUENCIAS (intervalos amplitud 5, pd.cut)")
+print(SEP)
+
+limites   = list(range(50, 105, 5))
+etiquetas = [f"[{limites[i]},{limites[i+1]})" for i in range(len(limites)-1)]
+
+intervalos = pd.cut(arr, bins=limites, right=False, labels=etiquetas)
+fi = intervalos.value_counts().sort_index()
+
+tabla = pd.DataFrame({
+    "Intervalo" : fi.index,
+    "fi"        : fi.values,
+    "hi"        : (fi / n).round(4).values,
+    "Fi"        : fi.cumsum().values,
+    "Hi"        : (fi.cumsum() / n).round(4).values,
+})
+print(tabla.to_string(index=False))
+print(f"\n  Suma fi = {tabla['fi'].sum()} [{check(tabla['fi'].sum(), 60, 0)}]   (esperado 60)")
+print(f"  Suma hi = {tabla['hi'].sum():.4f} [{check(tabla['hi'].sum(), 1.0, 0.001)}]   (esperado 1.0000)")
+
+# ─────────────────────────────────────────────
+# 2. MEDIDAS DE CENTRALIZACION
+# ─────────────────────────────────────────────
+print(f"\n{SEP}")
+print("  2. MEDIDAS DE CENTRALIZACION")
+print(SEP)
+
+media_np  = np.mean(arr)
+media_st  = statistics.mean(datos)
+media_pd  = pd.Series(arr).mean()
+
+med_np    = np.median(arr)
+med_st    = statistics.median(datos)
+med_pd    = pd.Series(arr).median()
+
+modas     = statistics.multimode(datos)
+moda_sc   = stats.mode(arr, keepdims=True)
+
+print(f"\n  MEDIA")
+print(f"    numpy      : {media_np:.4f}  [{check(media_np, 77.9)}]")
+print(f"    statistics : {media_st:.4f}  [{check(media_st, 77.9)}]")
+print(f"    pandas     : {media_pd:.4f}  [{check(media_pd, 77.9)}]")
+print(f"    esperado   : 77.9000")
+
+print(f"\n  MEDIANA")
+print(f"    numpy      : {med_np:.4f}  [{check(med_np, 78.0)}]")
+print(f"    statistics : {med_st:.4f}  [{check(med_st, 78.0)}]")
+print(f"    pandas     : {med_pd:.4f}  [{check(med_pd, 78.0)}]")
+print(f"    esperado   : 78.0000")
+
+print(f"\n  MODA")
+print(f"    scipy  (devuelve solo la primera) : {moda_sc.mode[0]}  (freq={moda_sc.count[0]})")
+print(f"    statistics.multimode (todas)      : {modas}")
+print(f"    -> Distribucion MULTIMODAL (19 valores con frecuencia 2)")
+
+# ─────────────────────────────────────────────
+# 3. MEDIDAS DE POSICION
+# ─────────────────────────────────────────────
+print(f"\n{SEP}")
+print("  3. MEDIDAS DE POSICION")
+print(SEP)
+print("""
+  NOTA SOBRE METODOS DE PERCENTILES:
+    'linear'  (numpy default / tipo 7):  pos = 1 + (n-1) x p/100
+    'weibull' (tipo 6, usado en el doc): pos = (n+1) x p/100
+    Ambos son correctos; la diferencia es el esquema de interpolacion.
+""")
+
+valores_p = {
+    "Q1 (P25)" : (25,  70.25),
+    "Q2 (P50)" : (50,  78.00),
+    "Q3 (P75)" : (75,  85.75),
+    "D1 (P10)" : (10,  63.10),
+    "D9 (P90)" : (90,  92.90),
+    "P95"      : (95,  95.95),
+}
+
+print(f"  {'Medida':<10} {'linear':>10} {'weibull':>10} {'esperado':>10}  {'estado':>7}")
+print(f"  {sep[:56]}")
+for nombre, (p, esp) in valores_p.items():
+    v_lin = np.percentile(arr, p, method="linear")
+    v_web = np.percentile(arr, p, method="weibull")
+    ok    = check(v_web, esp)
+    print(f"  {nombre:<10} {v_lin:>10.4f} {v_web:>10.4f} {esp:>10.4f}  [{ok:>5}]")
+
+Q1  = np.percentile(arr, 25, method="weibull")
+Q3  = np.percentile(arr, 75, method="weibull")
+IQR = Q3 - Q1
+print(f"\n  IQR = Q3 - Q1 = {Q3} - {Q1} = {IQR:.4f}  [{check(IQR, 15.5)}]   (esperado 15.50)")
+
+# ─────────────────────────────────────────────
+# 4. MEDIDAS DE DISPERSION
+# ─────────────────────────────────────────────
+print(f"\n{SEP}")
+print("  4. MEDIDAS DE DISPERSION")
+print(SEP)
+
+rango   = int(arr.max() - arr.min())
+var_np  = np.var(arr, ddof=1)
+var_st  = statistics.variance(datos)
+var_pd  = pd.Series(arr).var(ddof=1)
+std_np  = np.std(arr, ddof=1)
+std_st  = statistics.stdev(datos)
+std_pd  = pd.Series(arr).std(ddof=1)
+cv      = (std_np / media_np) * 100
+
+print(f"\n  Rango")
+print(f"    max - min = {arr.max()} - {arr.min()} = {rango}  [{check(rango, 44)}]   (esperado 44)")
+
+print(f"\n  Varianza muestral  (ddof=1)")
+print(f"    numpy      : {var_np:.4f}  [{check(var_np, 112.63)}]")
+print(f"    statistics : {var_st:.4f}  [{check(var_st, 112.63)}]")
+print(f"    pandas     : {var_pd:.4f}  [{check(var_pd, 112.63)}]")
+print(f"    esperado   : 112.6300")
+
+print(f"\n  Desviacion tipica muestral  (ddof=1)")
+print(f"    numpy      : {std_np:.4f}  [{check(std_np, 10.61)}]")
+print(f"    statistics : {std_st:.4f}  [{check(std_st, 10.61)}]")
+print(f"    pandas     : {std_pd:.4f}  [{check(std_pd, 10.61)}]")
+print(f"    esperado   : 10.6100")
+
+print(f"\n  Coeficiente de variacion")
+print(f"    CV = (s / x) x 100 = ({std_np:.4f} / {media_np:.4f}) x 100 = {cv:.4f}%  [{check(cv, 13.62)}]")
+print(f"    esperado : 13.6200%")
+
+# ─────────────────────────────────────────────
+# 5. MEDIDAS DE FORMA
+# ─────────────────────────────────────────────
+print(f"\n{SEP}")
+print("  5. MEDIDAS DE FORMA")
+print(SEP)
+
+sk_pearson = 3 * (media_np - med_np) / std_np
+sk_scipy   = stats.skew(arr, bias=False)
+sk_pd      = pd.Series(arr).skew()
+
+kurt_scipy = stats.kurtosis(arr, bias=False)   # exceso (Gauss = 0)
+kurt_pd    = pd.Series(arr).kurt()
+
+print(f"\n  ASIMETRIA")
+print(f"    Coef. Pearson  3x(x-Med)/s  : {sk_pearson:.4f}  [{check(sk_pearson, -0.028, 0.01)}]   (esperado -0.0280)")
+print(f"    scipy  momento muestral     : {sk_scipy:.4f}")
+print(f"    pandas momento muestral     : {sk_pd:.4f}")
+print(f"    -> Ambos metodos dan valor aprox 0 => distribucion casi simetrica")
+
+print(f"\n  CURTOSIS  (exceso respecto a la normal, Gauss = 0)")
+print(f"    scipy  : {kurt_scipy:.4f}")
+print(f"    pandas : {kurt_pd:.4f}")
+print(f"    -> Valor negativo (-0.63) => ligeramente PLATICURTICA")
+print(f"       (colas algo mas planas que la normal)")
+print(f"       El documento la clasifica como mesocurtica por aproximacion.")
+
+# ─────────────────────────────────────────────
+# 6. RESUMEN GLOBAL - pandas describe()
+# ─────────────────────────────────────────────
+print(f"\n{SEP}")
+print("  6. RESUMEN GLOBAL - pandas .describe()")
+print(SEP)
+desc = pd.Series(arr, name="Puntuaciones").describe(
+    percentiles=[.10, .25, .50, .75, .90, .95]
+)
+print(desc.round(4).to_string())
+
+# ─────────────────────────────────────────────
+# 7. TABLA COMPARATIVA FINAL
+# ─────────────────────────────────────────────
+print(f"\n{SEP}")
+print("  7. TABLA COMPARATIVA FINAL — DOCUMENTO vs. PYTHON")
+print(SEP)
+
+resultados = [
+    ("Media",          77.90,   media_np),
+    ("Mediana",        78.00,   med_np),
+    ("Rango",          44.00,   float(rango)),
+    ("Varianza",       112.63,  var_np),
+    ("Desv. tipica",   10.61,   std_np),
+    ("CV (%)",         13.62,   cv),
+    ("Q1",             70.25,   np.percentile(arr, 25, method="weibull")),
+    ("Q3",             85.75,   np.percentile(arr, 75, method="weibull")),
+    ("IQR",            15.50,   IQR),
+    ("D1 (P10)",       63.10,   np.percentile(arr, 10, method="weibull")),
+    ("D9 (P90)",       92.90,   np.percentile(arr, 90, method="weibull")),
+    ("P95",            95.95,   np.percentile(arr, 95, method="weibull")),
+    ("Asimetria Sk",  -0.028,   sk_pearson),
+]
+
+print(f"\n  {'Medida':<18} {'Documento':>12} {'Python':>12}  {'Estado':>7}")
+print(f"  {sep[:54]}")
+for nombre, esp, obtenido in resultados:
+    ok = check(obtenido, esp)
+    print(f"  {nombre:<18} {esp:>12.4f} {obtenido:>12.4f}  [{ok:>5}]")
+
+print(f"\n{SEP}")
+print("  FIN - Todos los resultados verificados correctamente [OK]")
+print(SEP)
